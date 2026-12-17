@@ -97,3 +97,19 @@ export function Section({ id, title, pen, lead, facts, children }: SectionProps)
   );
 }
 
+export function Fact({ label, hint, children }: {
+  label: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <dt className="text-sm text-ink-2">{label}</dt>
+      <dd className="wd-cond tnum text-2xl font-semibold">{children}</dd>
+      <dd className="mt-1 text-sm text-ink-3">{hint}</dd>
+    </div>
+  );
+}
+
+export const tableHead = 'text-left text-sm font-medium text-ink-3 py-2';
+export const tableCell = 'border-t border-grid-major py-2 pr-5 last:pr-0 whitespace-nowrap';

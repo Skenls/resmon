@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Snapshot, StaticInfo } from '../types/metrics';
 
 export function useTelemetry() {
   const [staticInfo, setStaticInfo] = useState<StaticInfo | null>(null);
   const [history, setHistory] = useState<Snapshot[]>([]);
-  const [latest, setLatest] = useState<Snapshot | null>(null);
+  const latest = history[history.length - 1] ?? null;
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [latencyMs, setLatencyMs] = useState<number>(0);
@@ -22,17 +22,29 @@ export function useTelemetry() {
       .then((res) => res.json())
       .then((data) => setStaticInfo(data))
       .catch((err) => console.error('Failed to load system info:', err));
-
-    fetch('/api/history', { credentials: 'same-origin' })
-      .then((res) => res.json())
-      .then((data: Snapshot[]) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setHistory(data);
-          setLatest(data[data.length - 1]);
-        }
-      })
-      .catch((err) => console.error('Failed to load history:', err));
   }, []);
+
+  useEffect(() => {
+    if (isPaused) return;
+    let active = true;
+    const refresh = () => {
+      if (document.hidden) return;
+      fetch('/api/history', { credentials: 'same-origin' })
+        .then((res) => res.json())
+        .then((data: Snapshot[]) => {
+          if (!active || !Array.isArray(data) || !data.length) return;
+          const end = data[data.length - 1].timestamp;
+          setHistory((prev) => [...data, ...prev.filter((s) => s.timestamp > end)].slice(-900));
+        })
+        .catch((err) => console.error('Failed to load history:', err));
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isPaused]);
 
   // 2. Setup WebSocket with auto-reconnect
   const connectWs = useCallback(() => {
@@ -64,14 +76,9 @@ export function useTelemetry() {
       try {
         const snap: Snapshot = JSON.parse(event.data);
         if (!isPausedRef.current) {
-          setLatest(snap);
           setHistory((prev) => {
-            const next = [...prev, snap];
-            // Keep last 900 points in frontend memory
-            if (next.length > 900) {
-              return next.slice(next.length - 900);
-            }
-            return next;
+            if (prev.length && prev[prev.length - 1].timestamp >= snap.timestamp) return prev;
+            return [...prev, snap].slice(-900);
           });
         }
       } catch (err) {
@@ -112,50 +119,28 @@ export function useTelemetry() {
         clearTimeout(reconnectTimeoutRef.current);
       }
       if (wsRef.current) {
+        wsRef.current.onclose = null;
         wsRef.current.close();
       }
     };
   }, [connectWs]);
-
-  // Pause live polling when tab is hidden to save client resources
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        // tab backgrounded
-      } else {
-        // refresh history on foreground
-        fetch('/api/history', { credentials: 'same-origin' })
-          .then((res) => res.json())
-          .then((data: Snapshot[]) => {
-            if (Array.isArray(data) && data.length > 0) {
-              setHistory(data);
-              setLatest(data[data.length - 1]);
-            }
-          })
-          .catch(() => {});
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
 
   const togglePause = useCallback(() => {
     setIsPaused((prev) => !prev);
   }, []);
 
   // Filter history to current window
-  const windowedHistory = useCallback(() => {
+  const windowedHistory = useMemo(() => {
     if (history.length === 0) return [];
     const lastTime = history[history.length - 1].timestamp;
     const cutoff = lastTime - windowSeconds;
     return history.filter((s) => s.timestamp >= cutoff);
-  }, [history, windowSeconds])();
+  }, [history, windowSeconds]);
 
   return {
     staticInfo,
     latest,
     history: windowedHistory,
-    rawHistory: history,
     isConnected,
     isPaused,
     togglePause,

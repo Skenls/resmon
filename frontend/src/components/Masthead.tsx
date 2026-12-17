@@ -81,3 +81,19 @@ export function HostBlock({ staticInfo, latest }: HostBlockProps) {
               {staticInfo.cpu_model}, {cores}, with {fmtBytes(staticInfo.total_memory)} of memory.
             </p>
           </>
+        ) : (
+          <h1 className="wd-wide text-3xl font-bold">Waiting for host information…</h1>
+        )}
+      </div>
+      {latest && (
+        <aside className={cn('border-l-2 pl-4', notices.length ? 'border-alert text-alert' : 'border-pen-net text-ink-2')}>
+          {notices.length ? (
+            <ul className="grid gap-1 [overflow-wrap:anywhere]">
+              {notices.map((notice) => <li key={notice}>{notice}</li>)}
+            </ul>
+          ) : 'No resource warnings.'}
+        </aside>
+      )}
+    </header>
+  );
+}

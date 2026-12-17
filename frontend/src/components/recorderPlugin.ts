@@ -24,7 +24,7 @@ export interface Paint {
   live: boolean;
   /** How far, in seconds, the cursor may be from a reading and still snap to it. */
   tol: number;
-  hoverFrac: { current: number | null };
+  hoverFrac: number | null;
 }
 
 const FONT = '600 11px "Archivo Variable", system-ui, sans-serif';
@@ -94,3 +94,51 @@ function drawScaleLabels(chart: Chart, p: Paint) {
   ctx.fillStyle = p.palette.ink3;
 
   ctx.textBaseline = 'top';
+  ctx.strokeText(p.axis.top, a.left + 6, a.top + 4);
+  ctx.fillText(p.axis.top, a.left + 6, a.top + 4);
+  ctx.textBaseline = 'middle';
+  ctx.strokeText(p.axis.mid, a.left + 6, (a.top + a.bottom) / 2);
+  ctx.fillText(p.axis.mid, a.left + 6, (a.top + a.bottom) / 2);
+  ctx.restore();
+}
+
+function drawCursor(chart: Chart, p: Paint) {
+  const { ctx, chartArea: a } = chart;
+  const frac = p.hoverFrac;
+  const rel = frac === null ? 0 : p.xMin + frac * (p.xMax - p.xMin);
+  const i = nearestIndex(p.xs, rel, p.tol);
+  const x = xPx(chart, p, i === null ? rel : p.xs[i]);
+  ctx.save();
+  if (frac !== null) {
+    ctx.strokeStyle = p.palette.ink;
+    ctx.beginPath();
+    ctx.moveTo(x, a.top);
+    ctx.lineTo(x, a.bottom);
+    ctx.stroke();
+  }
+  if (i !== null) {
+    ctx.strokeStyle = p.pen;
+    ctx.lineWidth = 2;
+    for (const trace of p.series) {
+      ctx.fillStyle = trace === p.series[0] && p.live ? p.pen : p.palette.sheet;
+      ctx.beginPath();
+      ctx.arc(x, yPx(chart, p, trace[i]), 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function createRecorderPlugin(read: () => Paint): Plugin {
+  return {
+    id: 'recorder',
+    beforeDraw(chart) {
+      drawPaper(chart, read());
+    },
+    afterDatasetsDraw(chart) {
+      drawScaleLabels(chart, read());
+      drawCursor(chart, read());
+    },
+  };
+}

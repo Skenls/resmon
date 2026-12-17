@@ -1,188 +1,129 @@
 import React from 'react';
-import { Line } from 'react-chartjs-2';
-import { Snapshot } from '../types/metrics';
-import { Database, Layers, RefreshCw, AlertCircle } from 'lucide-react';
+import type { Snapshot } from '../types/metrics';
+import { fmtBytes, fmtInt, fmtPct } from '../lib/format';
+import { Fact, Section } from './ui';
 
 interface MemorySectionProps {
-  history: Snapshot[];
-  latest: Snapshot | null;
+  latest: Snapshot;
 }
 
-export const MemorySection: React.FC<MemorySectionProps> = ({ history, latest }) => {
-  if (!latest) return null;
+const clampPct = (n: number) => Math.min(100, Math.max(0, Number.isFinite(n) ? n : 0));
 
+export const MemorySection: React.FC<MemorySectionProps> = ({ latest }) => {
   const mem = latest.memory;
+  const cache = mem.cached + mem.buffers;
 
-  const formatGb = (bytes: number) => (bytes / (1024 * 1024 * 1024)).toFixed(2);
+  const usedPct = clampPct((mem.used / mem.total) * 100);
+  const cachePct = Math.min(clampPct((cache / mem.total) * 100), 100 - usedPct);
+  const freePct = clampPct((mem.free / mem.total) * 100);
 
-  const labels = history.map((s) => {
-    const d = new Date(s.timestamp * 1000);
-    return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`;
-  });
-
-  const ramData = history.map((s) => s.memory.percent);
-  const swapData = history.map((s) => s.memory.swap_percent);
-
-  const chartData = {
-    labels,
-    datasets: [
-      {
-        label: 'RAM Used %',
-        data: ramData,
-        borderColor: '#8B5CF6',
-        backgroundColor: 'rgba(139, 92, 246, 0.15)',
-        fill: true,
-        tension: 0.2,
-        borderWidth: 2,
-        pointRadius: 0,
-      },
-      {
-        label: 'Swap Used %',
-        data: swapData,
-        borderColor: '#EC4899',
-        backgroundColor: 'rgba(236, 72, 153, 0.05)',
-        fill: true,
-        tension: 0.2,
-        borderWidth: 1.5,
-        borderDash: [3, 3],
-        pointRadius: 0,
-      },
-    ],
-  };
-
-  const chartOptions: any = {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false,
-    scales: {
-      x: {
-        grid: { color: 'rgba(255, 255, 255, 0.04)' },
-        ticks: { color: '#64748B', font: { family: '"JetBrains Mono"', size: 10 }, maxTicksLimit: 6 },
-      },
-      y: {
-        min: 0,
-        max: 100,
-        grid: { color: 'rgba(255, 255, 255, 0.04)' },
-        ticks: {
-          color: '#64748B',
-          font: { family: '"JetBrains Mono"', size: 10 },
-          callback: (val: any) => `${val}%`,
-        },
-      },
-    },
-    plugins: {
-      legend: {
-        labels: { color: '#94A3B8', font: { family: '"Plus Jakarta Sans"', size: 12 }, boxWidth: 12 },
-      },
-      tooltip: {
-        mode: 'index',
-        intersect: false,
-        backgroundColor: 'rgba(15, 23, 42, 0.95)',
-        titleColor: '#F8FAFC',
-        bodyColor: '#94A3B8',
-        borderColor: 'rgba(255, 255, 255, 0.1)',
-        borderWidth: 1,
-      },
-    },
-  };
+  const some = mem.psi_some?.avg10;
+  const full = mem.psi_full?.avg10;
 
   return (
-    <div className="glass-panel p-5 mb-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <Database className="w-5 h-5 text-purple-400" />
-          <h2 className="text-base font-bold text-white tracking-wide">RAM, Swap & Memory Access Dynamics</h2>
-        </div>
-        <div className="flex items-center gap-3 text-xs font-mono text-slate-400">
-          <span>Total: <strong className="text-white">{formatGb(mem.total)} GB</strong></span>
-          <span>•</span>
-          <span>Available: <strong className="text-emerald-400">{formatGb(mem.available)} GB</strong></span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Memory Chart */}
-        <div className="lg:col-span-2 h-56 w-full">
-          <Line data={chartData} options={chartOptions} />
-        </div>
-
-        {/* Detailed Memory & Access Metrics */}
-        <div className="flex flex-col justify-between gap-3">
-          {/* Visual RAM Usage Bar */}
-          <div className="glass-panel-subtle p-3">
-            <div className="flex justify-between text-xs font-mono mb-1.5">
-              <span className="text-slate-400 flex items-center gap-1">
-                <Layers className="w-3.5 h-3.5 text-purple-400" />
-                Physical RAM Breakdown
-              </span>
-              <span className="text-purple-300 font-bold">{mem.percent.toFixed(1)}%</span>
-            </div>
-            <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex">
-              <div
-                className="h-full bg-purple-500"
-                style={{ width: `${(mem.used / mem.total) * 100}%` }}
-                title={`Used: ${formatGb(mem.used)} GB`}
-              ></div>
-              <div
-                className="h-full bg-indigo-500/70"
-                style={{ width: `${((mem.cached + mem.buffers) / mem.total) * 100}%` }}
-                title={`Cache/Buffers: ${formatGb(mem.cached + mem.buffers)} GB`}
-              ></div>
-            </div>
-            <div className="flex justify-between text-[11px] font-mono text-slate-400 mt-2">
-              <span>Used: {formatGb(mem.used)} GB</span>
-              <span>Cache: {formatGb(mem.cached + mem.buffers)} GB</span>
-              <span>Free: {formatGb(mem.free)} GB</span>
-            </div>
+    <Section
+      id="memory"
+      title="Memory"
+      pen="mem"
+      lead="Where physical memory is going, and how often the system has to fetch pages."
+      facts={
+        <>
+          <Fact label="Available" hint={`Out of ${fmtBytes(mem.total)} installed.`}>
+            {fmtBytes(mem.available)}
+          </Fact>
+          <Fact
+            label="Memory pressure"
+            hint={
+              some === undefined
+                ? 'This kernel does not report pressure stall information.'
+                : 'Share of the last 10 seconds that tasks waited for memory. Full means all of them were stuck.'
+            }
+          >
+            {some === undefined ? '–' : `${fmtPct(some, 2)} some${full === undefined ? '' : `, ${fmtPct(full, 2)} full`}`}
+          </Fact>
+        </>
+      }
+    >
+      <div className="grid gap-10">
+        {/* Physical memory */}
+        <div>
+          <div
+            role="img"
+            aria-label={`Physical memory: ${fmtBytes(mem.used)} used, ${fmtBytes(cache)} cache and buffers, ${fmtBytes(mem.free)} free`}
+            className="flex h-9 overflow-hidden rounded-[3px] bg-grid"
+          >
+            <div className="bg-pen-mem" style={{ width: `${usedPct}%` }} />
+            <div
+              style={{
+                width: `${cachePct}%`,
+                background: 'color-mix(in srgb, var(--pen-mem) 38%, var(--sheet))',
+              }}
+            />
           </div>
-
-          {/* Swap Bar */}
-          <div className="glass-panel-subtle p-3">
-            <div className="flex justify-between text-xs font-mono mb-1">
-              <span className="text-slate-400">Swap Memory</span>
-              <span className="text-pink-400 font-bold">{mem.swap_percent.toFixed(1)}%</span>
-            </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-pink-500 transition-all duration-300"
-                style={{ width: `${mem.swap_percent}%` }}
-              ></div>
-            </div>
-            <div className="flex justify-between text-[11px] font-mono text-slate-400 mt-1.5">
-              <span>Used: {formatGb(mem.swap_used)} GB</span>
-              <span>Total: {formatGb(mem.swap_total)} GB</span>
-            </div>
-          </div>
-
-          {/* Page Faults & Memory Pressure */}
-          <div className="glass-panel-subtle p-3 flex flex-col justify-between">
-            <div className="text-xs font-mono text-slate-400 mb-1 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-                Memory Access / Page Faults
-              </span>
-              {mem.psi_some?.avg10 !== undefined && mem.psi_some.avg10 > 0 && (
-                <span className="flex items-center gap-1 text-rose-400 text-[10px]">
-                  <AlertCircle className="w-3 h-3" />
-                  Stall: {mem.psi_some.avg10.toFixed(2)}%
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-2 mt-1 font-mono text-xs">
-              <div className="bg-slate-900/60 p-2 rounded border border-slate-800">
-                <div className="text-[10px] text-slate-500">Minor Faults</div>
-                <div className="text-white font-bold">{mem.page_faults_minor_sec.toLocaleString()} <span className="text-[10px] text-slate-400 font-normal">/s</span></div>
+          <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-6 gap-y-4">
+            <Slice
+              swatch={<span className="size-3 rounded-[2px] bg-pen-mem" />}
+              name="Used"
+              value={fmtBytes(mem.used)}
+              pct={usedPct}
+            />
+            <Slice
+              swatch={
+                <span
+                  className="size-3 rounded-[2px]"
+                  style={{ background: 'color-mix(in srgb, var(--pen-mem) 38%, var(--sheet))' }}
+                />
+              }
+              name="Cache and buffers"
+              value={fmtBytes(cache)}
+              pct={cachePct}
+            />
+            <Slice
+              swatch={<span className="strip-edge size-3 rounded-[2px] bg-grid" />}
+              name="Free"
+              value={fmtBytes(mem.free)}
+              pct={freePct}
+            />
+          </dl>
+        </div>
+        <div>
+          <h3 className="wd-cond text-xl font-bold">Swap</h3>
+          {mem.swap_total > 0 ? (
+            <>
+              <div className="my-2 h-3 overflow-hidden rounded-sm bg-grid">
+                <div className="h-full bg-pen-mem" style={{ width: `${clampPct(mem.swap_percent)}%` }} />
               </div>
-              <div className="bg-slate-900/60 p-2 rounded border border-slate-800">
-                <div className="text-[10px] text-slate-500">Major Faults (I/O)</div>
-                <div className={`font-bold ${mem.page_faults_major_sec > 0 ? 'text-amber-400' : 'text-white'}`}>
-                  {mem.page_faults_major_sec.toLocaleString()} <span className="text-[10px] text-slate-400 font-normal">/s</span>
-                </div>
-              </div>
-            </div>
-          </div>
+              <p className="tnum text-sm text-ink-2">
+                {fmtBytes(mem.swap_used)} used of {fmtBytes(mem.swap_total)} ({fmtPct(mem.swap_percent)}), {fmtBytes(mem.swap_free)} free
+              </p>
+            </>
+          ) : <p className="text-ink-2">No swap configured.</p>}
         </div>
+        <dl className="grid grid-cols-2 gap-6">
+          <Fact label="Minor page faults" hint="Per second, resolved without disk access.">
+            {fmtInt(mem.page_faults_minor_sec)}
+          </Fact>
+          <Fact label="Major page faults" hint="Per second, requiring disk access.">
+            {fmtInt(mem.page_faults_major_sec)}
+          </Fact>
+        </dl>
       </div>
-    </div>
+    </Section>
   );
 };
+
+function Slice({ swatch, name, value, pct }: {
+  swatch: React.ReactNode;
+  name: string;
+  value: string;
+  pct: number;
+}) {
+  return (
+    <div>
+      <dt className="flex items-center gap-2 text-sm text-ink-2">{swatch}{name}</dt>
+      <dd className="wd-cond tnum text-2xl font-semibold">
+        {value} <span className="text-base text-ink-3">{fmtPct(pct)}</span>
+      </dd>
+    </div>
+  );
+}
